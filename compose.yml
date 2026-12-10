@@ -1,0 +1,139 @@
+name: traffic-monitoring
+
+x-backend: &backend
+  image: eclipse-temurin:21-jre
+  command: ["java", "-Xms128m", "-Xmx512m", "-jar", "/app/traffic.jar", "--spring.profiles.active=traffic"]
+  restart: unless-stopped
+  depends_on:
+    mysql: {condition: service_healthy}
+    redis: {condition: service_healthy}
+  environment: &backend-env
+    TRAFFIC_REDIS_HOST: redis
+    TRAFFIC_REDIS_PASSWORD: ${REDIS_PASSWORD:?run deploy/setup.sh}
+    TRAFFIC_OIDC_ISSUER: ${PUBLIC_ORIGIN:-http://localhost:3000}/sso/realms/traffic
+    TRAFFIC_OIDC_BACKCHANNEL: http://identity:8180/sso/realms/traffic
+    TRAFFIC_SECURE_COOKIES: ${TRAFFIC_SECURE_COOKIES:-false}
+    TRAFFIC_MONITOR_PASSWORD: ${MONITOR_PASSWORD:?run deploy/setup.sh}
+    TRAFFIC_CONFIDENCE_THRESHOLD: ${CONFIDENCE_THRESHOLD:-0.85}
+    TRAFFIC_TASK_KEY: ${TASK_KEY:?run deploy/setup.sh}
+    TRAFFIC_RESULT_KEY: ${RESULT_KEY:?run deploy/setup.sh}
+    TRAFFIC_IMAGE_KEY: ${IMAGE_KEY:?run deploy/setup.sh}
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run deploy/setup.sh}
+      BYPASS_DB_PASSWORD: ${BYPASS_DB_PASSWORD:?run deploy/setup.sh}
+      FACE_DB_PASSWORD: ${FACE_DB_PASSWORD:?run deploy/setup.sh}
+      TRAFFIC_DEMO: ${TRAFFIC_DEMO:-0}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql-init.sh:/docker-entrypoint-initdb.d/20-traffic.sh:ro
+      - ./deploy/schema.sql:/traffic-init/schema.sql:ro
+      - ./backend/script/sql/ry_vue_5.X.sql:/traffic-init/ruoyi.sql:ro
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run deploy/setup.sh}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redis-data:/data
+
+  identity:
+    image: quay.io/keycloak/keycloak:26.4.7
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HTTP_PORT: "8180"
+      KC_HTTP_RELATIVE_PATH: /sso
+      KC_HOSTNAME: ${PUBLIC_ORIGIN:-http://localhost:3000}/sso
+      KC_PROXY_HEADERS: xforwarded
+    volumes:
+      - identity-data:/opt/keycloak/data
+      - ./deploy/local/traffic-realm.json:/opt/keycloak/data/import/traffic-realm.json:ro
+
+  bypass:
+    <<: *backend
+    profiles: [bypass]
+    environment:
+      <<: *backend-env
+      TRAFFIC_SYSTEM: bypass
+      TRAFFIC_SESSION_COOKIE: BYPASS_OIDC
+      TRAFFIC_COOKIE_PATH: /bypass/api
+      TRAFFIC_FRONTEND_PATH: /bypass/
+      TRAFFIC_OIDC_CLIENT_ID: traffic-bypass
+      TRAFFIC_OIDC_CLIENT_SECRET: ${BYPASS_OIDC_SECRET:?run deploy/setup.sh}
+      TRAFFIC_OIDC_CALLBACK: ${PUBLIC_ORIGIN:-http://localhost:3000}/bypass/api/traffic/oidc/callback
+      TRAFFIC_DB_USER: traffic_bypass
+      TRAFFIC_DB_PASSWORD: ${BYPASS_DB_PASSWORD:?run deploy/setup.sh}
+      TRAFFIC_JDBC_URL: jdbc:mysql://mysql:3306/traffic_bypass?connectionTimeZone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true
+      TRAFFIC_REDIS_DATABASE: "0"
+      TRAFFIC_JWT_SECRET: ${BYPASS_JWT_SECRET:?run deploy/setup.sh}
+      TRAFFIC_DETECTION_KEY: ${DETECTION_KEY:?run deploy/setup.sh}
+      TRAFFIC_FACE_URL: ${LINKED_FACE_URL:-}
+      TRAFFIC_PRIMARY_URL: ${PRIMARY_URL:-}
+      TRAFFIC_PRIMARY_KEY: ${PRIMARY_KEY:-}
+    volumes:
+      - ./backend/ruoyi-admin/target/ruoyi-admin.jar:/app/traffic.jar:ro
+      - bypass-evidence:/var/lib/traffic/evidence
+
+  face:
+    <<: *backend
+    profiles: [face]
+    environment:
+      <<: *backend-env
+      TRAFFIC_SYSTEM: face
+      TRAFFIC_SESSION_COOKIE: FACE_OIDC
+      TRAFFIC_COOKIE_PATH: /face/api
+      TRAFFIC_FRONTEND_PATH: /face/
+      TRAFFIC_OIDC_CLIENT_ID: traffic-face
+      TRAFFIC_OIDC_CLIENT_SECRET: ${FACE_OIDC_SECRET:?run deploy/setup.sh}
+      TRAFFIC_OIDC_CALLBACK: ${PUBLIC_ORIGIN:-http://localhost:3000}/face/api/traffic/oidc/callback
+      TRAFFIC_DB_USER: traffic_face
+      TRAFFIC_DB_PASSWORD: ${FACE_DB_PASSWORD:?run deploy/setup.sh}
+      TRAFFIC_JDBC_URL: jdbc:mysql://mysql:3306/traffic_face?connectionTimeZone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true
+      TRAFFIC_REDIS_DATABASE: "1"
+      TRAFFIC_JWT_SECRET: ${FACE_JWT_SECRET:?run deploy/setup.sh}
+      TRAFFIC_BYPASS_URL: ${LINKED_BYPASS_URL:-}
+      TRAFFIC_ALGORITHM_URL: ${ALGORITHM_URL:-}
+      TRAFFIC_ALGORITHM_KEY: ${ALGORITHM_KEY:-}
+    volumes:
+      - ./backend/ruoyi-admin/target/ruoyi-admin.jar:/app/traffic.jar:ro
+      - face-evidence:/var/lib/traffic/evidence
+
+  gateway:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-3000}:80"
+    environment:
+      PUBLIC_SCHEME: ${PUBLIC_SCHEME:-http}
+      BYPASS_ENABLED: ${BYPASS_ENABLED:-0}
+      FACE_ENABLED: ${FACE_ENABLED:-0}
+    volumes:
+      - ./deploy/gateway.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/local/index.html:/usr/share/nginx/html/index.html:ro
+      - ./frontend/dist-deploy/bypass:/usr/share/nginx/html/bypass:ro
+      - ./frontend/dist-deploy/face:/usr/share/nginx/html/face:ro
+
+volumes:
+  mysql-data:
+  redis-data:
+  identity-data:
+  bypass-evidence:
+  face-evidence:

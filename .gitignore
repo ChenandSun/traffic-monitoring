@@ -1,0 +1,7 @@
+/.env
+/deploy/local/
+/frontend/node_modules/
+/frontend/dist-deploy/
+**/target/
+**/.flattened-pom.xml
+/logs/

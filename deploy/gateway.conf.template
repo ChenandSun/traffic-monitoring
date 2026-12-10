@@ -1,0 +1,49 @@
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    client_max_body_size 9m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    set $bypass_enabled "${BYPASS_ENABLED}";
+    set $face_enabled "${FACE_ENABLED}";
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto ${PUBLIC_SCHEME};
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+    location = / { try_files /index.html =404; }
+    location = /bypass { return 302 /bypass/; }
+    location = /face { return 302 /face/; }
+
+    location /bypass/api/ {
+        if ($bypass_enabled = 0) { return 404; }
+        set $upstream http://bypass:8180;
+        rewrite ^/bypass/api(/.*)$ $1 break;
+        proxy_pass $upstream;
+    }
+    location /face/api/ {
+        if ($face_enabled = 0) { return 404; }
+        set $upstream http://face:8180;
+        rewrite ^/face/api(/.*)$ $1 break;
+        proxy_pass $upstream;
+    }
+    location /bypass/ {
+        if ($bypass_enabled = 0) { return 404; }
+        try_files $uri $uri/ /bypass/index.html;
+    }
+    location /face/ {
+        if ($face_enabled = 0) { return 404; }
+        try_files $uri $uri/ /face/index.html;
+    }
+    location ^~ /sso/admin/ { return 404; }
+    location /sso/ {
+        set $upstream http://identity:8180;
+        proxy_pass $upstream;
+    }
+    location / { return 404; }
+}

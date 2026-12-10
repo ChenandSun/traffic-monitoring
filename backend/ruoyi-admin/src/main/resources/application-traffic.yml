@@ -1,0 +1,98 @@
+server:
+  port: 8180
+  servlet:
+    session:
+      timeout: 5m
+      cookie:
+        name: ${TRAFFIC_SESSION_COOKIE:TRAFFIC_OIDC}
+        path: ${TRAFFIC_COOKIE_PATH:/}
+        same-site: lax
+        http-only: true
+        secure: ${TRAFFIC_SECURE_COOKIES:true}
+spring:
+  application:
+    name: ${TRAFFIC_SYSTEM}
+  boot.admin.client:
+    enabled: false
+    username: ${TRAFFIC_MONITOR_USER:traffic-monitor}
+    password: ${TRAFFIC_MONITOR_PASSWORD}
+  servlet.multipart:
+    max-file-size: 8MB
+    max-request-size: 9MB
+    location: ${TRAFFIC_UPLOAD_TEMP:/tmp}
+  datasource:
+    type: com.zaxxer.hikari.HikariDataSource
+    dynamic:
+      primary: master
+      strict: true
+      datasource:
+        master:
+          url: ${TRAFFIC_JDBC_URL}
+          username: ${TRAFFIC_DB_USER}
+          password: ${TRAFFIC_DB_PASSWORD}
+          driver-class-name: com.mysql.cj.jdbc.Driver
+  data.redis:
+    host: ${TRAFFIC_REDIS_HOST}
+    port: ${TRAFFIC_REDIS_PORT:6379}
+    database: ${TRAFFIC_REDIS_DATABASE}
+    password: ${TRAFFIC_REDIS_PASSWORD}
+    timeout: 4s
+redisson:
+  threads: 4
+  nettyThreads: 4
+  singleServerConfig:
+    clientName: ${TRAFFIC_SYSTEM}
+    connectionMinimumIdleSize: 2
+    connectionPoolSize: 12
+    subscriptionConnectionMinimumIdleSize: 1
+    subscriptionConnectionPoolSize: 4
+    idleConnectionTimeout: 10000
+    timeout: 3000
+    subscriptionTimeout: 5000
+security:
+  force-json-content-type: false
+  excludes:
+    - /error
+    - /traffic/integration/**
+    - /traffic/exchange
+tenant:
+  enable: false
+snail-job:
+  enabled: false
+warm-flow:
+  enabled: false
+  ui: false
+springdoc:
+  api-docs.enabled: false
+  swagger-ui.enabled: false
+api-decrypt:
+  enabled: false
+sse:
+  enabled: false
+sa-token:
+  jwt-secret-key: ${TRAFFIC_JWT_SECRET}
+  is-read-cookie: false
+traffic:
+  system: ${TRAFFIC_SYSTEM}
+  evidence-directory: ${TRAFFIC_EVIDENCE_PATH:/var/lib/traffic/evidence}
+  confidence-threshold: ${TRAFFIC_CONFIDENCE_THRESHOLD:0.85}
+  detection-key: ${TRAFFIC_DETECTION_KEY:}
+  task-key: ${TRAFFIC_TASK_KEY:}
+  result-key: ${TRAFFIC_RESULT_KEY:}
+  image-key: ${TRAFFIC_IMAGE_KEY:}
+  face-url: ${TRAFFIC_FACE_URL:}
+  bypass-url: ${TRAFFIC_BYPASS_URL:}
+  algorithm-url: ${TRAFFIC_ALGORITHM_URL:}
+  algorithm-key: ${TRAFFIC_ALGORITHM_KEY:}
+  primary-url: ${TRAFFIC_PRIMARY_URL:}
+  primary-key: ${TRAFFIC_PRIMARY_KEY:}
+  sso:
+    enabled: true
+    only: true
+    issuer: ${TRAFFIC_OIDC_ISSUER}
+    backchannel: ${TRAFFIC_OIDC_BACKCHANNEL}
+    callback: ${TRAFFIC_OIDC_CALLBACK}
+    frontend: ${TRAFFIC_FRONTEND_PATH}
+    client-id: ${TRAFFIC_OIDC_CLIENT_ID}
+    client-secret: ${TRAFFIC_OIDC_CLIENT_SECRET}
+    ruoyi-client-id: e5cd7e4891bf95d1d19206ce24a7b32e
