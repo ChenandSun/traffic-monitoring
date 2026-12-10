@@ -5,3 +5,5 @@
 **/target/
 **/.flattened-pom.xml
 /logs/
+/.idea/
+**/__pycache__/

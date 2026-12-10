@@ -2,6 +2,44 @@
 
 项目包含绕行预警和车脸识别两套应用，基于 RuoYi-Vue-Plus 5.6.2、对应的 Plus UI 2.6.2、MyBatis-Plus 和 MySQL 8.4。相同的后端 JAR 可按角色启动，两个 Vue 构建产物分别使用 `/bypass/` 和 `/face/`。数据库、图片存储、JWT 密钥和 Redis 逻辑库按系统隔离。
 
+## IDEA 本地联调
+
+准备 JDK 21、Maven 3.9、Node.js 22 LTS 或更新版本、Python 3，以及本机的 MySQL 8.4、Redis 和 Keycloak 26.4.7。MySQL、Redis、Keycloak 均可直接安装运行。Windows 可在 WSL 中启动 Redis，确保 Windows 能访问它的本地端口。
+
+1. 启动 MySQL，默认使用 `127.0.0.1:3306`。从仓库根目录运行初始化脚本，按提示输入 MySQL 管理员密码。MySQL 客户端需能创建库和账号。使用非默认端口时附加 `--mysql-port` 或 `--redis-port`。如果已有启用密码的 Redis，可附加 `--redis-auth` 并输入现有密码。脚本创建 `traffic_idea_bypass`、`traffic_idea_face` 两套测试库及专用账号，只在首次配置时运行。
+
+   ```bash
+   python deploy/setup-idea.py
+   ```
+
+   使用生成的配置启动开发 Redis，默认监听 `127.0.0.1:6379`。使用已有 Redis 时跳过这条命令。
+
+   ```bash
+   redis-server deploy/local/idea/redis.conf
+   ```
+
+2. 把生成的 `deploy/local/idea/traffic-realm.json` 复制到本机 Keycloak 的 `data/import/` 目录。建议使用单独解压的 Keycloak 开发目录。然后从 Keycloak 根目录运行以下命令。Windows 使用 `bin\kc.bat`，macOS/Linux 使用 `bin/kc.sh`。
+
+   ```bash
+   bin/kc.sh start-dev --http-host=127.0.0.1 --http-port=8185 --http-relative-path=/sso --import-realm
+   ```
+
+3. 在 IDEA 打开仓库根目录，把 `backend/pom.xml` 添加为 Maven 项目，选择 JDK 21。运行或调试 `Traffic bypass (IDEA)` 和 `Traffic face (IDEA)`。如果 IDEA 没加载共享配置，可创建两个 Application 配置，主类填 `org.dromara.DromaraApplication`，模块选 `ruoyi-admin`，工作目录选仓库根目录。在运行配置的 Before Launch 添加 Maven 任务，在 `backend` 模块执行 `-pl ruoyi-admin -am compile`，以便 Maven 处理若依配置文件里的占位符。程序参数分别使用以下两行。
+
+   ```text
+   --spring.profiles.active=traffic --spring.config.additional-location=file:./deploy/local/idea/bypass.yaml
+   --spring.profiles.active=traffic --spring.config.additional-location=file:./deploy/local/idea/face.yaml
+   ```
+
+4. 在 `frontend/` 执行一次 `npm ci`，再分别在两个终端执行 `npm run dev:bypass` 和 `npm run dev:face`。
+
+   | 应用 | 浏览器入口 | 后端端口 |
+   | --- | --- | --- |
+   | 绕行预警 | `http://127.0.0.1:5173/bypass/` | `8311` |
+   | 车脸识别 | `http://127.0.0.1:5174/face/` | `8312` |
+
+用 `deploy/local/idea/operator.txt` 中的账号密码登录。两个浏览器入口均使用 `127.0.0.1`，以匹配 Keycloak 回调地址。登录后可通过现有接口上报数据，服务联调密钥在各自的本地 YAML 中。配置文件和联调密码位于 Git 忽略的 `deploy/local/idea/`。需要调用现场算法时，在 `face.yaml` 配置 `TRAFFIC_ALGORITHM_URL` 和 `TRAFFIC_ALGORITHM_KEY`。
+
 ## 构建与部署
 
 本机需要 JDK 17 或 21、Maven 3.9、Node.js 22 LTS 或更新版本、Docker Compose v2 和 Python 3。简易部署使用同一个 Nginx 提供入口，内置 Keycloak 开发实例供联调。

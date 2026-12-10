@@ -38,6 +38,7 @@ services:
       - mysql-data:/var/lib/mysql
       - ./deploy/mysql-init.sh:/docker-entrypoint-initdb.d/20-traffic.sh:ro
       - ./deploy/schema.sql:/traffic-init/schema.sql:ro
+      - ./deploy/traffic-seed.sql:/traffic-init/traffic-seed.sql:ro
       - ./backend/script/sql/ry_vue_5.X.sql:/traffic-init/ruoyi.sql:ro
 
   redis:

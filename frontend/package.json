@@ -8,6 +8,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite serve --mode development",
+    "dev:bypass": "vite serve --mode bypass-local",
+    "dev:face": "vite serve --mode face-local",
     "build:prod": "vite build --mode production",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",

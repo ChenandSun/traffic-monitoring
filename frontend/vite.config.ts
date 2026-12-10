@@ -5,6 +5,7 @@ import path from 'path';
 
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd());
+  const localTraffic = mode === 'bypass-local' || mode === 'face-local';
   return {
     // 部署生产环境和开发环境下的URL。
     // 默认情况下，vite 会假设你的应用是被部署在一个域名的根路径上
@@ -19,13 +20,15 @@ export default defineConfig(({ mode, command }) => {
     // https://cn.vitejs.dev/config/#resolve-extensions
     plugins: createPlugins(env, command === 'build'),
     server: {
-      host: '0.0.0.0',
+      host: localTraffic ? '127.0.0.1' : '0.0.0.0',
       port: Number(env.VITE_APP_PORT),
-      open: true,
+      strictPort: localTraffic,
+      open: !localTraffic,
       proxy: {
         [env.VITE_APP_BASE_API]: {
-          target: 'http://localhost:8080',
-          changeOrigin: true,
+          target: env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080',
+          // 本地 OIDC 回调保留 Vite 的 Host，登录后会回到正确的前端端口。
+          changeOrigin: !localTraffic,
           ws: true,
           rewrite: (path) => path.replace(new RegExp('^' + env.VITE_APP_BASE_API), '')
         }

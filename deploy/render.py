@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from keycloak_realm import SYSTEMS, build_realm
+
 env = os.environ
 target = Path('deploy/local')
 origin = env['PUBLIC_ORIGIN'].rstrip('/')
@@ -12,30 +14,18 @@ parsed = urlsplit(origin)
 if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.path or parsed.username or parsed.query or parsed.fragment:
     raise SystemExit('PUBLIC_ORIGIN 必须是完整的 HTTP 或 HTTPS 源，不包含路径。')
 
-realm = {'realm': 'traffic', 'displayName': '治超统一认证', 'enabled': True,
-         'sslRequired': 'none' if parsed.scheme == 'http' else 'external',
-         'registrationAllowed': False, 'bruteForceProtected': True, 'clients': []}
+realm = build_realm(
+    origin,
+    {mode: origin for mode in SYSTEMS},
+    {mode: env[f'{mode.upper()}_OIDC_SECRET'] for mode in SYSTEMS},
+    env['DEMO_PASSWORD'] if env.get('TRAFFIC_DEMO') == '1' else None,
+)
 items = []
-for mode, title, description in (
-    ('bypass', '绕行预警系统', '查看绕行预警、车辆证据和人工复核记录。'),
-    ('face', '车脸识别系统', '查看车牌二次识别任务与处理结果。'),
-):
-    realm['clients'].append({
-        'clientId': f'traffic-{mode}', 'name': title, 'enabled': True,
-        'publicClient': False, 'secret': env[f'{mode.upper()}_OIDC_SECRET'],
-        'standardFlowEnabled': True, 'directAccessGrantsEnabled': False,
-        'redirectUris': [f'{origin}/{mode}/api/traffic/oidc/callback'],
-        'webOrigins': [origin],
-    })
+for mode, (title, description) in SYSTEMS.items():
     if env[f'{mode.upper()}_ENABLED'] == '1':
         if not Path(f'frontend/dist-deploy/{mode}/index.html').is_file():
             raise SystemExit(f'请先构建 {title} 前端。')
         items.append(f'<a href="/{mode}/"><strong>{escape(title)}</strong><span>{escape(description)}</span></a>')
-
-if env.get('TRAFFIC_DEMO') == '1':
-    realm['users'] = [{'id': '4d354319-e59a-4445-9134-fe42ce71cb2c', 'username': 'operator', 'enabled': True,
-                        'firstName': '现场', 'lastName': '操作员', 'email': 'operator@example.invalid', 'emailVerified': True,
-                        'credentials': [{'type': 'password', 'value': env['DEMO_PASSWORD'], 'temporary': False}]}]
 
 realm_file = target / 'traffic-realm.json'
 realm_file.write_text(json.dumps(realm, ensure_ascii=False), encoding='utf-8')
